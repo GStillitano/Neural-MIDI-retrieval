@@ -1,4 +1,6 @@
 import os
+import platform
+import shutil
 import tarfile
 import torch
 import numpy as np
@@ -21,10 +23,13 @@ class SearchEngine:
 
     def setup_environment(self):
         # 1. Install FluidSynth (for audio generation)
-        if not os.path.exists('/usr/bin/fluidsynth') and not os.path.exists('/usr/local/bin/fluidsynth'):
-            print("Installing FluidSynth...")
-            os.system("sudo apt-get update -y > /dev/null")
-            os.system("sudo apt-get install -y fluidsynth > /dev/null")
+        if shutil.which("fluidsynth") is None:
+            if platform.system() == "Linux":
+                print("Installing FluidSynth...")
+                os.system("sudo apt-get update -y > /dev/null")
+                os.system("sudo apt-get install -y fluidsynth > /dev/null")
+            else:
+                print("Warning: FluidSynth not found in PATH. Install it (e.g. `brew install fluid-synth` on macOS) for audio playback.")
         
         # 2. Download SoundFont
         if not os.path.exists(cfg.SOUNDFONT_PATH):
@@ -58,6 +63,10 @@ class SearchEngine:
         print(f"Loading Transformer Model from {model_path}...")
         
         checkpoint = torch.load(model_path, map_location=cfg.DEVICE, weights_only=False)
+
+        if "db_matrix" not in checkpoint or "db_paths" not in checkpoint:
+            print("Error: Checkpoint does not contain precomputed 'db_matrix' and 'db_paths' index.")
+            return
         
         self.model = NeuralMidiSearchTransformer(checkpoint['vocab_size']).to(cfg.DEVICE)
         self.model.load_state_dict(checkpoint['model_state'])

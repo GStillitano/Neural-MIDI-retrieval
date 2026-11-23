@@ -10,9 +10,9 @@ else:
 PROJECT_FOLDER = "MIDI_Retrieval_Project"
 PROJECT_PATH = os.path.join(BASE_ROOT, PROJECT_FOLDER)
 
-os.makedirs(PROJECT_PATH, exist_ok=True)
-
 SAVE_FILE = os.path.join(PROJECT_PATH, "v2_transformer_mpnet.pt")
+BEST_SAVE_FILE = os.path.join(PROJECT_PATH, "v2_transformer_mpnet_best.pt")
+LOSS_PLOT_FILE = os.path.join(PROJECT_PATH, "loss_curve.png")
 CACHE_FILE = os.path.join(PROJECT_PATH, "dataset_midicaps_tokenized.pt")
 
 MIDI_DATA_DIR = "midicaps_data"
@@ -38,6 +38,14 @@ MAX_SEQ_LEN = 512
 BATCH_SIZE = 64
 LEARNING_RATE = 5e-5     
 EPOCHS = 20
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+VAL_SPLIT = 0.1
+SEED = 42
+
+if torch.cuda.is_available():
+    DEVICE = torch.device("cuda")
+elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+    DEVICE = torch.device("mps")
+else:
+    DEVICE = torch.device("cpu")
 
 print(f"Config loaded. Device: {DEVICE}")

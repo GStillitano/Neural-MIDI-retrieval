@@ -1,0 +1,7 @@
+__pycache__/
+*.pt
+*.sf2
+*.wav
+midicaps_data/
+MIDI_Retrieval_Project/
+.DS_Store

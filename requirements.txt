@@ -9,5 +9,7 @@ huggingface_hub
 gradio
 midi2audio
 scikit-learn
+matplotlib
+pandas
 tqdm
 numpy
