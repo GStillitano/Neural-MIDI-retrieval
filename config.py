@@ -40,6 +40,8 @@ LEARNING_RATE = 5e-5
 EPOCHS = 20
 VAL_SPLIT = 0.1
 SEED = 42
+EARLY_STOPPING_PATIENCE = 5
+EARLY_STOPPING_MIN_DELTA = 1e-4
 
 if torch.cuda.is_available():
     DEVICE = torch.device("cuda")

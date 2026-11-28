@@ -192,7 +192,13 @@ def load_training_dataset(midi_tok):
     text_tok = AutoTokenizer.from_pretrained(cfg.MODEL_NAME)
     return MidiCapsDataset(examples, midi_tok, text_tok)
 
-def main(epochs=cfg.EPOCHS, batch_size=cfg.BATCH_SIZE, fresh=False, resume_legacy=False):
+def main(
+    epochs=cfg.EPOCHS,
+    batch_size=cfg.BATCH_SIZE,
+    patience=cfg.EARLY_STOPPING_PATIENCE,
+    fresh=False,
+    resume_legacy=False,
+):
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
@@ -231,6 +237,8 @@ def main(epochs=cfg.EPOCHS, batch_size=cfg.BATCH_SIZE, fresh=False, resume_legac
     val_loss_history = []
     val_metrics_history = []
     best_val_loss = float("inf")
+    epochs_without_improvement = 0
+    already_early_stopped = False
 
     if not fresh and os.path.exists(cfg.SAVE_FILE):
         print(f"Found checkpoint: {cfg.SAVE_FILE}")
@@ -256,12 +264,15 @@ def main(epochs=cfg.EPOCHS, batch_size=cfg.BATCH_SIZE, fresh=False, resume_legac
                 val_loss_history = checkpoint.get("val_loss_history", [])
                 val_metrics_history = checkpoint.get("val_metrics_history", [])
                 best_val_loss = checkpoint.get("best_val_loss", float("inf"))
+                epochs_without_improvement = checkpoint.get("epochs_without_improvement", 0)
+                already_early_stopped = checkpoint.get("early_stopped", False)
                 print(f"Resuming from Epoch {start_epoch + 1}...")
         except Exception as e:
             print(f"Error loading checkpoint: {e}. Starting fresh.")
 
-    if start_epoch >= epochs:
-        print(f"Checkpoint already reached {start_epoch} epochs (target: {epochs}). Nothing to train.")
+    if already_early_stopped or start_epoch >= epochs:
+        reason = "already stopped early" if already_early_stopped else f"already reached {start_epoch} epochs (target: {epochs})"
+        print(f"Checkpoint {reason}. Nothing to train (pass --fresh to restart).")
         if loss_history or val_loss_history:
             plot_training_loss(
                 loss_history,
@@ -320,9 +331,14 @@ def main(epochs=cfg.EPOCHS, batch_size=cfg.BATCH_SIZE, fresh=False, resume_legac
             f"Val MRR: {val_metrics['mrr']:.4f}"
         )
 
-        is_best = val_loss < best_val_loss
+        is_best = val_loss < (best_val_loss - cfg.EARLY_STOPPING_MIN_DELTA)
         if is_best:
             best_val_loss = val_loss
+            epochs_without_improvement = 0
+        else:
+            epochs_without_improvement += 1
+
+        should_stop = patience > 0 and epochs_without_improvement >= patience
 
         checkpoint_data = {
             "epoch": epoch,
@@ -335,6 +351,8 @@ def main(epochs=cfg.EPOCHS, batch_size=cfg.BATCH_SIZE, fresh=False, resume_legac
             "val_loss_history": val_loss_history,
             "val_metrics_history": val_metrics_history,
             "best_val_loss": best_val_loss,
+            "epochs_without_improvement": epochs_without_improvement,
+            "early_stopped": should_stop,
             "config": "V2_Transformer",
         }
 
@@ -344,6 +362,8 @@ def main(epochs=cfg.EPOCHS, batch_size=cfg.BATCH_SIZE, fresh=False, resume_legac
         if is_best:
             torch.save(checkpoint_data, cfg.BEST_SAVE_FILE)
             print(f"New best validation loss ({best_val_loss:.4f}) -> saved to {cfg.BEST_SAVE_FILE}")
+        elif patience > 0:
+            print(f"No validation improvement ({epochs_without_improvement}/{patience} patience).")
 
         plot_training_loss(
             loss_history,
@@ -354,14 +374,34 @@ def main(epochs=cfg.EPOCHS, batch_size=cfg.BATCH_SIZE, fresh=False, resume_legac
             show=False,
         )
 
+        if should_stop:
+            print(
+                f"Early stopping triggered after epoch {epoch+1} "
+                f"(no val loss improvement >= {cfg.EARLY_STOPPING_MIN_DELTA} for {patience} epochs). "
+                f"Best val loss: {best_val_loss:.4f}"
+            )
+            break
+
     print("Training Complete.")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train MIDI Retrieval V2 Transformer with validation.")
     parser.add_argument("--epochs", type=int, default=cfg.EPOCHS, help="Total training epochs.")
     parser.add_argument("--batch-size", type=int, default=cfg.BATCH_SIZE, help="Batch size.")
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=cfg.EARLY_STOPPING_PATIENCE,
+        help="Early stopping patience in epochs (0 to disable).",
+    )
     parser.add_argument("--fresh", action="store_true", help="Ignore existing checkpoints and train from scratch.")
     parser.add_argument("--resume-legacy", action="store_true", help="Allow resuming from an older checkpoint without validation history.")
     args = parser.parse_args()
 
-    main(epochs=args.epochs, batch_size=args.batch_size, fresh=args.fresh, resume_legacy=args.resume_legacy)
+    main(
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        patience=args.patience,
+        fresh=args.fresh,
+        resume_legacy=args.resume_legacy,
+    )
