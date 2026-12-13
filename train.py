@@ -237,6 +237,7 @@ def main(
     val_loss_history = []
     val_metrics_history = []
     best_val_loss = float("inf")
+    best_val_mrr = 0.0
     epochs_without_improvement = 0
     already_early_stopped = False
 
@@ -264,6 +265,10 @@ def main(
                 val_loss_history = checkpoint.get("val_loss_history", [])
                 val_metrics_history = checkpoint.get("val_metrics_history", [])
                 best_val_loss = checkpoint.get("best_val_loss", float("inf"))
+                best_val_mrr = checkpoint.get(
+                    "best_val_mrr",
+                    max((m["mrr"] for m in val_metrics_history), default=0.0),
+                )
                 epochs_without_improvement = checkpoint.get("epochs_without_improvement", 0)
                 already_early_stopped = checkpoint.get("early_stopped", False)
                 print(f"Resuming from Epoch {start_epoch + 1}...")
@@ -331,9 +336,13 @@ def main(
             f"Val MRR: {val_metrics['mrr']:.4f}"
         )
 
-        is_best = val_loss < (best_val_loss - cfg.EARLY_STOPPING_MIN_DELTA)
-        if is_best:
+        val_mrr = val_metrics["mrr"]
+        if val_loss < best_val_loss:
             best_val_loss = val_loss
+
+        is_best = val_mrr > (best_val_mrr + cfg.EARLY_STOPPING_MIN_DELTA)
+        if is_best:
+            best_val_mrr = val_mrr
             epochs_without_improvement = 0
         else:
             epochs_without_improvement += 1
@@ -351,6 +360,7 @@ def main(
             "val_loss_history": val_loss_history,
             "val_metrics_history": val_metrics_history,
             "best_val_loss": best_val_loss,
+            "best_val_mrr": best_val_mrr,
             "epochs_without_improvement": epochs_without_improvement,
             "early_stopped": should_stop,
             "config": "V2_Transformer",
@@ -361,9 +371,9 @@ def main(
 
         if is_best:
             torch.save(checkpoint_data, cfg.BEST_SAVE_FILE)
-            print(f"New best validation loss ({best_val_loss:.4f}) -> saved to {cfg.BEST_SAVE_FILE}")
+            print(f"New best validation MRR ({best_val_mrr:.4f}) -> saved to {cfg.BEST_SAVE_FILE}")
         elif patience > 0:
-            print(f"No validation improvement ({epochs_without_improvement}/{patience} patience).")
+            print(f"No validation MRR improvement ({epochs_without_improvement}/{patience} patience).")
 
         plot_training_loss(
             loss_history,
@@ -377,8 +387,8 @@ def main(
         if should_stop:
             print(
                 f"Early stopping triggered after epoch {epoch+1} "
-                f"(no val loss improvement >= {cfg.EARLY_STOPPING_MIN_DELTA} for {patience} epochs). "
-                f"Best val loss: {best_val_loss:.4f}"
+                f"(no val MRR improvement >= {cfg.EARLY_STOPPING_MIN_DELTA} for {patience} epochs). "
+                f"Best val MRR: {best_val_mrr:.4f}"
             )
             break
 
